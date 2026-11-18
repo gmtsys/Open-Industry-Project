@@ -4,11 +4,16 @@
 #     --substitutions="_AR=asia-northeast3-docker.pkg.dev/gmt-cloud/gw-repo,_SHA=<커밋>" --project=gmt-cloud
 #
 # 올린 뒤 서비스는 포털 저장소 infra/sim.tf(처음 한 번) → 그다음부터 gcloud run services update portal-sim-<env> --image.
+#
+# [빌드 계정] 빌드 전용 계정 portal-build 로 돈다(2026-11-18, 포털 저장소 docs/보안_높음_정리_절차.md 1). 기본 Compute 계정(편집자)으로 빌드하지 않는다.
+#   전용 계정은 로그 버킷 권한이 없어 logging: CLOUD_LOGGING_ONLY 가 꼭 있어야 한다.
 steps:
   - name: gcr.io/cloud-builders/docker
     args: ['build', '-f', 'deploy/gcp/Dockerfile', '-t', '${_AR}/portal-sim:${_SHA}', '.']
 images: ['${_AR}/portal-sim:${_SHA}']
+serviceAccount: projects/gmt-cloud/serviceAccounts/portal-build@gmt-cloud.iam.gserviceaccount.com
 options:
+  logging: CLOUD_LOGGING_ONLY
   # tsc · vite · 에셋 최적화가 무겁다 — 기본 기계(2 vCPU)로는 오래 걸린다
   machineType: E2_HIGHCPU_8
 timeout: 1800s

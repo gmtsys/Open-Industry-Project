@@ -21,7 +21,8 @@ GOMOTEC 그룹웨어(포털)에 붙인 판이다. 포털 왼쪽 메뉴 «시뮬�
 ```sh
 # 커밋한 판을 빌드 폴더로 풀고(작업 중인 파일 · node_modules 가 섞이지 않게)
 git archive <커밋> | tar -x -C <빌드 폴더>
-gcloud builds submit <빌드 폴더> --config <빌드 폴더>/deploy/gcp/cloudbuild.yaml \
+# 빌드 계정은 cloudbuild.yaml 의 serviceAccount(빌드 전용 portal-build, 2026-11-18)
+gcloud builds submit <빌드 폴더> --config <빌드 폴더>/deploy/gcp/cloudbuild.yaml --region asia-northeast3 \
   --substitutions="_AR=asia-northeast3-docker.pkg.dev/gmt-cloud/gw-repo,_SHA=<커밋>" --project=gmt-cloud
 # 처음 한 번은 포털 infra/sim.tf(README §5 «라인 시뮬레이터»), 그 뒤로는
 gcloud run services update portal-sim-dev --image=asia-northeast3-docker.pkg.dev/gmt-cloud/gw-repo/portal-sim:<커밋> \
