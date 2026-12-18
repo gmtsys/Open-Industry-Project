@@ -22,7 +22,7 @@
   html, body { margin: 0; height: 100%; background: #15171a; overflow: hidden; }
   iframe { display: block; width: 100%; height: 100%; border: 0; }
 </style>
-<iframe id="app" src="/app/?hook" title="3D 라인 시뮬레이터"></iframe>
+<iframe id="app" title="3D 라인 시뮬레이터"></iframe>
 <script>
 const ALLOWED = [
   'https://portal-web-dev-503410202423.asia-northeast3.run.app',
@@ -30,13 +30,17 @@ const ALLOWED = [
   'http://localhost:5230',
 ];
 const app = document.getElementById('app');
+// 첫 방문 길잡이(영문 튜토리얼)는 이 화면에서 쓰지 않는다 — 편집기가 뜨기 전에 «끝냄» 으로 적어 둔다
+try { localStorage.setItem('oip-web/tutorial-done', '1'); } catch (e) { /* 저장소가 막혀 있으면 CSS 가 가린다 */ }
+app.src = '/app/?hook';
 let oip = null;
 let last = '';
 // 부모가 ALLOWED 가운데 하나일 때만 그 부모에게 닿는다(출처가 다르면 브라우저가 버린다)
 const post = (m) => { for (const o of ALLOWED) parent.postMessage(m, o); };
-// 편집기 틀(상단바 · 옆 패널 · 아래 패널 · 좁은 화면 탭)을 숨기고 3D 화면만 남긴다
+// 편집기 틀(상단바 · 옆 패널 · 아래 패널 · 좁은 화면 탭)과 안내 알림 · 길잡이 · 조종 모드 단추를 숨기고 3D 화면만 남긴다
 const CHROME_CSS = `
-  .toolbar, .dock-column, .dock-slot, .mobile-tabbar, .mobile-drawer, .mobile-backdrop { display: none !important; }
+  .toolbar, .dock-column, .dock-slot, .mobile-tabbar, .mobile-drawer, .mobile-backdrop,
+  .part-build-toasts, .update-toast, .tut-root, .pilot-fab { display: none !important; }
   .app { display: block !important; }
   .viewport { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; }
 `;

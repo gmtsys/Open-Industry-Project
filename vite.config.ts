@@ -247,7 +247,9 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,wasm}'],
         // ...except the STEP importer's CAD kernel (editor/stepImport.ts): 7.6 MB that only an author importing
         // a CAD file ever needs, so it downloads on that first import instead of for every visitor
-        globIgnores: ['**/occt-import-js-*.wasm'],
+        // [GOMOTEC] ...and the portal bridge page (public/embed.html): it must come from the network every time
+        // (deploy/gcp/nginx.conf sends it no-cache), or a fix to it waits behind the update prompt it hides
+        globIgnores: ['**/occt-import-js-*.wasm', 'embed.html'],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         // The SPA lives under /app/; its deep links (e.g. /app/?scene=demo) must fall back
         // to the app shell, not the marketing landing. Falling back to /index.html would serve
