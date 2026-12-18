@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<!--
+  public/embed.html — GOMOTEC 포털 «PLC 개발 스튜디오» 안에 이 시뮬레이터를 넣는 연결 페이지(포크 전용, 원본에 없다).
+
+  포털(부모, 다른 출처)이 이 페이지를 iframe 으로 열고, 이 페이지는 편집기(/app/?hook)를 같은 출처 iframe 으로 품는다.
+  부모와는 postMessage 로만 말하고, 편집기는 window.__oip(원본의 dev/E2E 훅 — ?hook 이면 운영 빌드에도 있다)로 직접 부른다.
+  그래서 편집기 소스(src/)는 고치지 않는다 — 원본을 병합해도 충돌할 곳이 이 파일과 deploy/gcp/nginx.conf 뿐이다.
+
+  [받는 말] load{scene, st, run, seq} · run · stop · use{part, pulse}
+  [보내는 말] boot(이 페이지가 떴다) · ready{isolated} · state{running, tags} · loaded{seq} · error{seq, msg}
+  [장면 교체] 정지 → 내장 부품 정의 채우기(__oip.getPackage) → __oip.loadSceneText → 재생.
+     loadSceneText 는 packageId 만 있는 장면을 거절하고, 실행 중에 바꾸면 PLC 상태가 어긋난다(2026-12-18 확인).
+  [허용 출처] 아래 ALLOWED 와 nginx.conf 의 frame-ancestors 를 같이 고친다. 그 밖의 출처가 보낸 말은 버린다.
+  [저장] 편집기는 장면을 이 출처의 브라우저 저장소에 자동 저장한다. 그래서 이 페이지는 단독 시뮬레이터와 다른 출처
+     (Cloud Run 태그 주소 embed---…)로만 연다 — nginx.conf 가 그 호스트에서만 iframe 을 허용한다.
+-->
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>시뮬레이터 연결</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #15171a; overflow: hidden; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+<iframe id="app" src="/app/?hook" title="3D 라인 시뮬레이터"></iframe>
+<script>
+const ALLOWED = [
+  'https://portal-web-dev-503410202423.asia-northeast3.run.app',
+  'https://portal-web-dev-atc7bzl3iq-du.a.run.app',
+  'http://localhost:5230',
+];
+const app = document.getElementById('app');
+let oip = null;
+let last = '';
+// 부모가 ALLOWED 가운데 하나일 때만 그 부모에게 닿는다(출처가 다르면 브라우저가 버린다)
+const post = (m) => { for (const o of ALLOWED) parent.postMessage(m, o); };
+// 편집기 틀(상단바 · 옆 패널 · 아래 패널 · 좁은 화면 탭)을 숨기고 3D 화면만 남긴다
+const CHROME_CSS = `
+  .toolbar, .dock-column, .dock-slot, .mobile-tabbar, .mobile-drawer, .mobile-backdrop { display: none !important; }
+  .app { display: block !important; }
+  .viewport { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; }
+`;
+post({ t: 'boot' });
+const startedAt = Date.now();
+const boot = setInterval(() => {
+  let o = null;
+  try { o = app.contentWindow && app.contentWindow.__oip; } catch (e) { o = null; }
+  const up = o && o.controller && o.store && o.sim && o.getPackage && o.loadSceneText && !(o.assetsBusy && o.assetsBusy());
+  if (!up) {
+    if (Date.now() - startedAt > 90000) { clearInterval(boot); post({ t: 'error', msg: '시뮬레이터가 90초 안에 준비되지 않았습니다' }); }
+    return;
+  }
+  clearInterval(boot);
+  oip = o;
+  const w = app.contentWindow;
+  const st = w.document.createElement('style');
+  st.textContent = CHROME_CSS;
+  w.document.head.appendChild(st);
+  w.dispatchEvent(new Event('resize'));
+  post({ t: 'ready', isolated: w.crossOriginIsolated === true });
+  setInterval(tick, 150);
+}, 200);
+function tick() {
+  const img = oip.controller.plcProcessImage || {};
+  const tags = {};
+  for (const side of ['inputs', 'outputs']) for (const [k, v] of Object.entries(img[side] || {})) if (typeof v !== 'object') tags[k] = v;
+  const m = { t: 'state', running: oip.store.getState().running === true, tags };
+  const s = JSON.stringify(m);
+  if (s !== last) { last = s; post(m); }
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+addEventListener('message', async (ev) => {
+  if (!ALLOWED.includes(ev.origin) || ev.source !== parent || !oip) return;
+  const m = ev.data || {};
+  try {
+    if (m.t === 'load') {
+      if (!m.scene || !Array.isArray(m.scene.parts) || typeof m.st !== 'string') return post({ t: 'error', seq: m.seq, msg: 'load 형식 오류' });
+      if (oip.store.getState().running) { oip.controller.stop(); await wait(150); }
+      const ids = [...new Set(m.scene.parts.map((p) => p.packageId))];
+      const packages = ids.map((id) => oip.getPackage(id));
+      const missing = ids.filter((id, i) => !packages[i]);
+      if (missing.length) return post({ t: 'error', seq: m.seq, msg: '내장 부품 없음: ' + missing.join(', ') });
+      const err = oip.loadSceneText(JSON.stringify({ ...m.scene, packages, stProgram: m.st }));
+      if (err) return post({ t: 'error', seq: m.seq, msg: err });
+      if (m.run) { await wait(50); oip.controller.run(); }
+      post({ t: 'loaded', seq: m.seq });
+    } else if (m.t === 'run') {
+      if (!oip.store.getState().running) oip.controller.run();
+    } else if (m.t === 'stop') {
+      if (oip.store.getState().running) oip.controller.stop();
+    } else if (m.t === 'use') {
+      if (typeof m.part !== 'string') return;
+      oip.sim.usePart(m.part);
+      if (m.pulse) setTimeout(() => oip.sim.usePart(m.part), 300);
+    }
+  } catch (e) {
+    post({ t: 'error', seq: m.seq, msg: String((e && e.message) || e) });
+  }
+});
+</script>
+</html>
